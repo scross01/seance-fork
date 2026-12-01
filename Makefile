@@ -85,6 +85,9 @@ appimage: build $(LOCALBIN)/linuxdeploy-x86_64.AppImage $(LOCALBIN)/linuxdeploy-
 	cp resources/com.seance-fork.app.desktop AppDir/com.seance-fork.app.desktop
 	# Stage icon: install transparent PNG into hicolor and create symlinks
 	./scripts/appimage-icon.sh stage AppDir
+	# Make the GTK plugin work with uutils cp, whose `--parents` mishandles
+	# directory sources ("... and ... are the same file"). Idempotent.
+	./scripts/patch-linuxdeploy-gtk-plugin.py $(LOCALBIN)/linuxdeploy-plugin-gtk.sh
 	# Bundle dependencies
 	ARCH=x86_64 DEPLOY_GTK_VERSION=4 $(LOCALBIN)/linuxdeploy-x86_64.AppImage \
 		--appdir AppDir \
