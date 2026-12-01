@@ -2335,9 +2335,13 @@ fn loadThemeCss() void {
     // is a no-op on the resulting colour.
     const focus_ring: []const u8 = "@accent_color";
     const ring_alpha = config_mod.clamp01(cfg.focus_ring_opacity);
-    var css_buf: [10240]u8 = undefined;
-    var stream = std.Io.Writer.fixed(&css_buf);
-    const w = &stream;
+    // Grow on demand: the stylesheet already outgrew a 10 KiB fixed buffer,
+    // and a fixed buffer that overflows makes every `catch return` below bail
+    // out silently, leaving the whole provider unattached (no custom styling
+    // anywhere) with no error in the log.
+    var css = std.Io.Writer.Allocating.init(std.heap.page_allocator);
+    defer css.deinit();
+    const w = &css.writer;
 
     // Override libadwaita's named colors with the terminal theme colors
     // so that all UI chrome (@window_bg_color, @window_fg_color refs) matches the terminal.
@@ -2568,9 +2572,10 @@ fn loadThemeCss() void {
         \\
     , .{}) catch return;
 
-    const pos = stream.end;
-    if (pos >= css_buf.len) return;
-    css_buf[pos] = 0;
+    // gtk_css_provider_load_from_string takes a NUL-terminated C string.
+    w.writeAll(&.{0}) catch return;
+    const css_text = css.written();
+    std.log.debug("theme css: {d} bytes", .{css_text.len - 1});
 
     // Resolve the default display once for the CSS swap below.  Returning
     // early on null avoids a speculative null-deref during the swap, and
@@ -2589,7 +2594,7 @@ fn loadThemeCss() void {
     // per-pane queue_draw loop below, the stale-background-on-pane=1 bug
     // stays fixed.
     const new_provider = c.gtk_css_provider_new();
-    c.gtk_css_provider_load_from_string(new_provider, @ptrCast(&css_buf));
+    c.gtk_css_provider_load_from_string(new_provider, @ptrCast(css_text.ptr));
     c.gtk_style_context_add_provider_for_display(
         disp,
         @ptrCast(new_provider),
