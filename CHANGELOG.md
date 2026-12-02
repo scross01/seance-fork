@@ -6,6 +6,14 @@
 - Activating a notification no longer marks the pane's other alerts read when
   focus is restored asynchronously, which previously read the alert that
   arrived after the popover opened.
+- `make appimage` works on distributions whose `cp` is uutils coreutils (the
+  default on Ubuntu 26.10). linuxdeploy's GTK plugin bundles schemas, typelibs
+  and modules with `cp --parents`, which uutils rejects for directory sources;
+  its copy helpers are now patched idempotently before bundling.
+- Custom UI styling no longer disappears once the generated stylesheet passes
+  a fixed 10 KiB, which silently skipped attaching the CSS provider and left
+  the sidebar, pane outlines and command palette unstyled. The sheet is
+  assembled in a growing buffer.
 
 ## [0.8.0]
 
