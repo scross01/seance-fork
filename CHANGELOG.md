@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.1]
+
 ### Fixed
 - OpenCode V2 installations from the current curl installer are detected even
   when Séance is launched from a desktop with a minimal `PATH`, so the V2
