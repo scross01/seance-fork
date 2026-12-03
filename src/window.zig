@@ -2519,12 +2519,21 @@ fn loadThemeCss() void {
         \\progressbar.browser-progress trough {{ min-height: 2px; border-radius: 1px; background-color: alpha(@window_fg_color, 0.12); }}
         \\progressbar.browser-progress progress {{ min-height: 2px; border-radius: 1px; background-color: @accent_bg_color; }}
         \\.browser-toolbar:backdrop {{ opacity: 0.7; }}
-        \\@media (prefers-contrast: more) {{
-        \\  .browser-url-stack {{ border: 2px solid currentColor; }}
-        \\  .browser-toolbar button {{ border: 1px solid currentColor; }}
-        \\}}
         \\
     , .{}) catch return;
+
+    // GTK 4.16 added CSS media queries. Older toolkits (the AppImage bundles
+    // GTK 4.14) log "Unknown @ rule" and drop the whole block, so only emit it
+    // when the toolkit that parses the stylesheet supports it.
+    if (c.GTK_CHECK_VERSION(4, 16, 0)) {
+        w.print(
+            \\@media (prefers-contrast: more) {{
+            \\  .browser-url-stack {{ border: 2px solid currentColor; }}
+            \\  .browser-toolbar button {{ border: 1px solid currentColor; }}
+            \\}}
+            \\
+        , .{}) catch return;
+    }
 
     // Vertical tab bar styles
     w.print(

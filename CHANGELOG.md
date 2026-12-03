@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- The generated stylesheet only emits its `@media (prefers-contrast: more)`
+  block when built against GTK 4.16 or newer. GTK 4.14, which the AppImage
+  bundles, has no CSS media-query support and logged an `Unknown @ rule`
+  warning on every launch.
+
 ## [0.8.2]
 
 ### Fixed
