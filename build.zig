@@ -163,6 +163,7 @@ pub fn build(b: *std.Build) void {
         .@"app-runtime" = .none,
         .@"emit-lib-vt" = false,
         .@"skip-macos-artifacts" = true,
+        .target = target,
         .optimize = optimize,
     });
 
