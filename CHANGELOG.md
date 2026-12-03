@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.2]
+
 ### Fixed
 - Release AppImages are compiled for the baseline x86-64 CPU instead of the
   build host's CPU. GitHub runners expose AVX-512, so CI-produced binaries

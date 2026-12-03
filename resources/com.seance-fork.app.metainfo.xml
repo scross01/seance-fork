@@ -48,6 +48,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.8.2" date="2026-12-03">
+      <description>
+        <p>Release AppImages are now built for the baseline x86-64 CPU instead of the build machine's CPU. GitHub's AVX-512-capable runners previously produced binaries that crashed with an illegal instruction on older CPUs such as Kaby Lake, so 0.8.2 opens on any x86-64 machine.</p>
+      </description>
+    </release>
     <release version="0.8.1" date="2026-12-03">
       <description>
         <p>Fixes OpenCode V2 detection on desktop launches by probing the current curl-installer location, so the V2 plugin is installed instead of the incompatible V1 plugin; notification focus races no longer mark sibling alerts read, the AppImage build works with uutils coreutils, and custom stylesheets keep styling past 10 KiB.</p>
