@@ -105,6 +105,11 @@ Build an AppImage for distribution:
 make appimage
 ```
 
+`make appimage` compiles for the baseline x86-64 CPU, so the artifact runs on
+machines without AVX2/AVX-512 even when the build host has them (Zig otherwise
+targets the build host's CPU by default). Use `make appimage CPU=native` for a
+faster local-only build; plain `make build` also keeps the host CPU target.
+
 The AppImage needs the FUSE 2 library on the host to mount itself: `libfuse2`
 on Ubuntu 22.04, `libfuse2t64` on 24.04 and newer, where the package was
 renamed. Without it, run the AppImage with `--appimage-extract-and-run`. It

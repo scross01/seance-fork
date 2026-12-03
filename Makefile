@@ -17,6 +17,13 @@ endif
 BRANCH_SAFE := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null | LC_ALL=C sed -e 's|^heads/||' -e 's|[^A-Za-z0-9._-]|-|g' -e 's|-\{2,\}|-|g' -e 's|-\+$$||')
 VERSION := $(shell grep -oP '(?<=\.version = ")[^"]+' build.zig.zon)
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)
+# CPU model the binary is compiled for. Empty means Zig's default: the host
+# CPU, including its vector extensions. That is fine for `make build`/`run` on
+# this machine, but an AppImage built that way only runs on CPUs with the same
+# features (e.g. a GitHub runner with AVX-512 produces a binary that SIGILLs on
+# Kaby Lake). The `appimage` target defaults CPU to `baseline`; override with
+# `make appimage CPU=native` for a local-only artifact.
+ZIG_CPU_FLAG = $(if $(strip $(CPU)),-Dcpu=$(CPU),)
 # A source export has no Git metadata; keep the bare release version there.
 ifneq ($(BRANCH),main)
 ifneq ($(BRANCH),)
@@ -68,7 +75,7 @@ check-zig:
 	@echo "zig $(ZIG_VERSION_PIN) OK: $(ZIG)"
 
 build: check-zig
-	$(ZIG) build -p $(PREFIX) -Doptimize=ReleaseSafe -Dstrip=true
+	$(ZIG) build -p $(PREFIX) -Doptimize=ReleaseSafe -Dstrip=true $(ZIG_CPU_FLAG)
 
 $(LOCALBIN)/linuxdeploy-x86_64.AppImage:
 	mkdir -p $(LOCALBIN)
@@ -80,6 +87,7 @@ $(LOCALBIN)/linuxdeploy-plugin-gtk.sh:
 	curl -L -o $@ $(GTK_PLUGIN_URL)
 	chmod +x $@
 
+appimage: CPU ?= baseline
 appimage: build $(LOCALBIN)/linuxdeploy-x86_64.AppImage $(LOCALBIN)/linuxdeploy-plugin-gtk.sh
 	# Stage top-level files
 	cp resources/com.seance-fork.app.desktop AppDir/com.seance-fork.app.desktop

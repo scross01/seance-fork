@@ -98,7 +98,11 @@ jobs:
           echo "libadwaita-1: $(pkg-config --modversion libadwaita-1)"
 
       - name: Build
-        run: make build
+        # Zig defaults to the host CPU, and GitHub runners expose AVX-512.
+        # A native build therefore emits AVX-512 instructions and dies with
+        # SIGILL on release consumers whose CPUs lack them. Build for the
+        # baseline x86-64 CPU so the AppImage runs everywhere.
+        run: make build CPU=baseline
 
       - name: Stage AppImage top-level files
         run: |
@@ -147,6 +151,16 @@ jobs:
           highest_allowed="2.39"
           if [ "$(printf '%s\n' "$max_glibc" "$highest_allowed" | sort -V | tail -1)" != "$highest_allowed" ]; then
             echo "ERROR: binary requires glibc > $highest_allowed (needs $max_glibc)"
+            exit 1
+          fi
+
+      - name: Verify portable x86-64 CPU baseline
+        run: |
+          # Guard against the host-CPU default sneaking back in: AVX-512
+          # instructions (zmm registers / opmask registers) in our own binary
+          # crash with SIGILL on pre-Skylake-X CPUs.
+          if objdump -d AppDir/usr/bin/seance | grep -Eq '%zmm|%k[0-7]([^0-9]|$)'; then
+            echo "ERROR: seance contains AVX-512 instructions; build with CPU=baseline"
             exit 1
           fi
 

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- Release AppImages are compiled for the baseline x86-64 CPU instead of the
+  build host's CPU. GitHub runners expose AVX-512, so CI-produced binaries
+  contained AVX-512 instructions and crashed with `SIGILL` on machines without
+  it, such as Kaby Lake. `make appimage` now defaults to `CPU=baseline`; use
+  `CPU=native` for a local-only build.
+
 ## [0.8.1]
 
 ### Fixed
