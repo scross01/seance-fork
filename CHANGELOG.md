@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- OpenCode V2 installations from the current curl installer are detected even
+  when Séance is launched from a desktop with a minimal `PATH`, so the V2
+  plugin is installed instead of the incompatible V1 plugin.
 - Activating a notification no longer marks the pane's other alerts read when
   focus is restored asynchronously, which previously read the alert that
   arrived after the popover opened.
