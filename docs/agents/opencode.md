@@ -19,8 +19,11 @@ Both plugin formats ship: `plugins/seance-opencode/index.ts` for OpenCode V1 and
 `plugins/seance-opencode/index-v2.ts` for V2 (installed as
 `share/seance/opencode-plugin.ts` / `share/seance/opencode-plugin-v2.ts`). The
 wrapper and the GUI auto-installer detect the installed major version via
-`opencode --version` and select the matching artifact; any detection failure
-(not installed, unparseable output, timeout) keeps the V1 artifacts.
+`opencode --version` and select the matching artifact. Desktop launches have a
+minimal `PATH`, so the GUI also probes `~/.local/bin/opencode` (legacy curl
+installer) and `~/.opencode/bin/opencode` (current curl installer); any
+detection failure (not installed, unparseable output, timeout) keeps the V1
+artifacts.
 
 ### Inline plugin: V1 takes a file, V2 takes a directory
 

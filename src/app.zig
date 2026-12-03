@@ -33,11 +33,18 @@ const OpenCodeMajor = enum(u8) { v1 = 1, v2 = 2 };
 fn detectOpenCodeMajor() OpenCodeMajor {
     const alloc = std.heap.page_allocator;
     if (majorFromVersionFlag(alloc, "opencode")) |m| return m;
-    // GUI sessions often run with a minimal PATH; also try the curl installer's default location.
+    // GUI sessions often run with a minimal PATH; also try the locations used
+    // by the curl installer (legacy ~/.local/bin and current ~/.opencode/bin).
     const home = io.getenv("HOME") orelse return .v1;
-    const alt = std.fmt.allocPrint(alloc, "{s}/.local/bin/opencode", .{home}) catch return .v1;
-    defer alloc.free(alt);
-    if (majorFromVersionFlag(alloc, alt)) |m| return m;
+    const candidates = [_][]const u8{
+        ".local/bin/opencode",
+        ".opencode/bin/opencode",
+    };
+    for (candidates) |rel| {
+        const alt = std.fmt.allocPrint(alloc, "{s}/{s}", .{ home, rel }) catch continue;
+        defer alloc.free(alt);
+        if (majorFromVersionFlag(alloc, alt)) |m| return m;
+    }
     return .v1;
 }
 
