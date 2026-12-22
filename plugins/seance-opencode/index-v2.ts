@@ -1,6 +1,6 @@
 // Séance plugin for OpenCode V2
 // Copy to ~/.config/opencode/plugins/seance-opencode.ts
-// @seance-version 20
+// @seance-version 21
 
 import { Plugin } from "@opencode/plugin";
 import { execFile } from "node:child_process";
@@ -40,19 +40,12 @@ export default Plugin.define({
       });
     }
 
-    // Sessions sharing this pane: the primary plus in-window peers. Child
-    // sessions are counted separately as subagents.
-    function sessionCount() {
-      return (currentSessionId ? 1 : 0) + peerSessions.size;
-    }
-
     async function hook(event, extra = {}) {
       await send(["ctl", "opencode-hook", event], JSON.stringify({
         session_id: currentSessionId,
         workspace_id: workspaceId,
         surface_id: surfaceId,
         subagent_count: subagentCount,
-        session_count: sessionCount(),
         ...extra,
       }));
     }
@@ -62,20 +55,6 @@ export default Plugin.define({
         workspace_id: workspaceId,
         subagent_count: subagentCount,
         background_count: 0,
-      }));
-    }
-
-    // A peer session appearing or disappearing produces no status event of its
-    // own, so push the counts on their own: the sidebar repaints without
-    // waiting for the next prompt or tool hook, and without inventing a status
-    // value (which would flip an idle pane to Running).
-    async function pushCounts() {
-      await send(["ctl", "opencode-hook", "session-update"], JSON.stringify({
-        session_id: currentSessionId,
-        workspace_id: workspaceId,
-        surface_id: surfaceId,
-        session_count: sessionCount(),
-        subagent_count: subagentCount,
       }));
     }
 
@@ -124,9 +103,6 @@ export default Plugin.define({
             }
             completedSessions.clear();
             executing.clear();
-            // Push only when the seed contributed surviving entries; without
-            // a seed the session-start/prompt-submit hooks carry the counts.
-            if (peerSessions.size > 0 || childSessions.size > 0) await pushCounts();
             await hook("session-start", { cwd });
             await hook("prompt-submit");
           } else if (eventSessionId && eventSessionId !== currentSessionId) {
@@ -134,10 +110,7 @@ export default Plugin.define({
             // session sharing this window's single status (V1 counted every
             // second session as a subagent).
             if (payload.parentID) await trackChildSession(eventSessionId);
-            else {
-              peerSessions.add(eventSessionId);
-              await pushCounts();
-            }
+            else peerSessions.add(eventSessionId);
           }
           break;
 
@@ -158,9 +131,6 @@ export default Plugin.define({
             }
             completedSessions.clear();
             executing.clear();
-            // Push only when the seed contributed surviving entries; without
-            // a seed the session-start/prompt-submit hooks carry the counts.
-            if (peerSessions.size > 0 || childSessions.size > 0) await pushCounts();
             await hook("session-start", { cwd });
             await hook("prompt-submit");
             adopted = true;
@@ -207,7 +177,6 @@ export default Plugin.define({
             const removed_peer = peerSessions.delete(eventSessionId);
             const wasExecuting = removed_peer && executing.delete(eventSessionId);
             await untrackChildSession(eventSessionId);
-            if (removed_peer) await pushCounts();
             if (wasExecuting && executing.size === 0) {
               sessionIdle = true;
               await hook("stop", { cwd });
@@ -247,15 +216,12 @@ export default Plugin.define({
       }
     })().catch(() => {});
 
-    // Startup seeding: `peerSessions`/`childSessions` only fill from
-    // `session.created` events observed after this pane's own session adopts,
-    // so a session that already existed when the pane launched would never be
-    // counted and the gap would not self-heal on a later peer event. The V2
-    // client can enumerate existing sessions, so adopt them here (independent
-    // sessions → peers, `parentID` ones → subagents) and push the counts so
-    // the sidebar reflects a pre-populated window. The adoption path is left
-    // to the first `session.created`/`execution.started` so a seed that races
-    // the primary's own create event cannot double-count.
+    // Startup seeding: `peerSessions`/`childSessions` only fill from events
+    // observed after this pane's own session adopts, so sessions that already
+    // existed when the pane launched would never be tracked. The V2 client can
+    // enumerate existing sessions, so adopt them here (independent sessions →
+    // peers, `parentID` ones → subagents). The session count itself comes from
+    // the inline TUI plugin, which sees the actual open tabs.
     if (typeof ctx.client?.session?.list === "function") {
       try {
         const existing = await ctx.client.session.list({ query: { directory: cwd } });
@@ -269,7 +235,6 @@ export default Plugin.define({
             peerSessions.add(s.id);
           }
         }
-        if (sessions.length > 0) await pushCounts();
       } catch {
         // Seeding is best-effort; a client without the method or a failed call
         // leaves the pane to the event-driven path, which still works.

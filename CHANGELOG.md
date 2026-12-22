@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- The OpenCode session count in the sidebar now follows the open session tabs.
+  Closing a tab in the OpenCode TUI decreases the count, and a newly opened tab
+  increases it by one. Previously closed sessions stayed counted.
 - The generated stylesheet only emits its `@media (prefers-contrast: more)`
   block when built against GTK 4.16 or newer. GTK 4.14, which the AppImage
   bundles, has no CSS media-query support and logged an `Unknown @ rule`

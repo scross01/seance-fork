@@ -32,21 +32,20 @@ the wrapper injects a different shape accordingly:
 
 - **V1** — `plugins`/`plugin` entries are **file paths**. The wrapper injects
   `share/seance/opencode/seance.mjs`.
-- **V2** — `plugins` entries must be **directories**, and only an entrypoint
-  named `index.mjs`/`index.ts` inside one is loaded (`plugin.ts`,
-  `package.json` `main`, and any sibling file are ignored). The wrapper injects
-  the directory `share/seance/opencode/inline/`, which contains exactly one
-  file: `index.mjs` (installed from the same `resources/opencode/seance-v2.mjs`).
+- **V2** — `plugins` entries must be **directories**: the server entrypoint is
+  `index.mjs`/`index.ts`, and the TUI entrypoint is `tui.ts`/`tui.tsx`. The
+  wrapper injects the directory `share/seance/opencode/inline/`, which contains
+  `index.mjs` (installed from `resources/opencode/seance-v2.mjs`) and `tui.ts`
+  (installed from `resources/opencode/seance-v2-tui.ts`).
 
   > Verified live against OpenCode 2.0.26: a file-shaped entry logs
   > `configured plugin path must be a directory` at location boot and the inline
   > silently never loads; an `index.mjs` entrypoint logs
   > `loading plugin id=<dir> entrypoint=<dir>/index.mjs`.
 
-  Nothing about the plugin's contents changed — only the path shape handed to
-  OpenCode. The installed `inline/` directory holds no other files on purpose:
-  pointing V2 at `share/seance/opencode/` would also load `seance.mjs`, which
-  is V1-format and fails noisily.
+  The installed `inline/` directory holds only `index.mjs` and `tui.ts` on
+  purpose: pointing V2 at `share/seance/opencode/` would also load `seance.mjs`,
+  which is V1-format and fails noisily.
 
 ### OpenCode V2 notes
 
@@ -77,6 +76,14 @@ the wrapper injects a different shape accordingly:
   sessions. **Needs input** status and question/form alerts come from the
   inline plugin, which V2 loads from the `inline/` directory (see below).
 
+  > **Session count comes from the TUI half (V2).** Closing a tab in the
+  > OpenCode TUI does not delete the session and emits no server event, so the
+  > server plugins cannot see it. The inline plugin's `tui.ts` reads
+  > `ui.tabs.list()` reactively and sends a counts-only `session-update` hook
+  > with the number of open tabs (or `1` when session tabs are disabled). The
+  > auto-installed server plugin no longer reports `session_count`; it keeps
+  > `subagent_count` and the lifecycle hooks.
+  >
   > **One notification per event (V2).** Each alert has exactly one owner.
   > Completions and tool-permission prompts are announced by the
   > auto-installed plugin (`stop` and `notification` hooks); for those same
@@ -144,7 +151,7 @@ OpenCode uses a **TypeScript plugin** (`plugins/seance-opencode/index.ts`) auto-
 
 The plugin exports a `SeancePlugin` async function receiving `$` (shell executor). It subscribes to OpenCode's event system and sends hooks via `seance ctl opencode-hook <event>` subprocess with JSON payload piped via stdin.
 
-**Version:** `@seance-version 17` (V1), `@seance-version 20` (V2)
+**Version:** `@seance-version 17` (V1), `@seance-version 21` (V2)
 
 For OpenCode V2 the plugin lives in `plugins/seance-opencode/index-v2.ts` and
 uses V2's plugin API: it exports `Plugin.define({...})`, streams lifecycle
@@ -206,23 +213,25 @@ Expect `loading plugin id=<inline dir> entrypoint=<inline dir>/index.mjs` and no
 - **Binary discovery:** Derives `seanceBin` from `SEANCE_BIN_DIR` env var, falling back to `"seance"`.
 - **State variables:** `currentSessionId`, `sessionIdle`, `permissionPending`, `childSessions` (Set), `peerSessions` (Set), `executing` (Set), `completedSessions` (Set), `subagentCount`.
 - **Subagent detection (V2):** only `session.created` events carrying a `parentID` are tracked as subagent children (counted); independent sessions without `parentID` are peer sessions that share the pane's single Running/Idle state via the `executing` set (the pane goes Idle only when the last executing session finishes). `completedSessions` avoids re-tracking finished subagents. (V1 tracked every non-primary session as a subagent — V2 sessions are first-class and several can run in one window.)
-- **Session count (V2):** every `hook()` payload carries `session_count` — the
-  primary session plus the peer sessions, excluding subagent children. `ctl`
-  forwards the counts to `workspace.set_status`, which stores them on the
-  `StatusEntry` next to the status value; the sidebar composes ` · N sessions`
-  and ` (N subagents)` when it paints. Keeping the counts out of the value
-  means writers that know nothing about them (`stop`, `notification`, the
-  inline `state` hook) leave them intact, and they stay visible while the pane
-  is Idle. A peer session appearing or closing also fires `session-update`, a
-  counts-only hook served by `workspace.set_status_counts`, so the repaint
-  does not wait for the next prompt or tool event — and never invents a status
-  value, which would flip an idle pane to Running. Sessions that already
-  existed when the pane launched are seeded at plugin setup from
-  `client.session.list()` (independent sessions become peers, `parentID` ones
-  become subagents), so a pre-populated window counts correctly; the adopting
-  primary drops itself from the seeded sets to avoid double-counting, and the
-  seed is best-effort (a client without the method simply falls back to the
-  event-driven path).
+- **Session count (V2):** `ctl` stores `session_count` on the `StatusEntry`
+  next to the status value; the sidebar composes ` · N sessions` and
+  ` (N subagents)` when it paints. Keeping the counts out of the value means
+  writers that know nothing about them (`stop`, `notification`, the inline
+  `state` hook) leave them intact, and they stay visible while the pane is
+  Idle. The inline TUI plugin (`resources/opencode/seance-v2-tui.ts`, installed
+  as `inline/tui.ts`) is the only writer of `session_count`: it reads
+  `ui.tabs.list()` reactively, so opening or closing a TUI tab sends a
+  counts-only `session-update` hook served by `workspace.set_status_counts`.
+  Because the status row may not exist yet at TUI startup, the plugin also
+  resends the current count once on the first settled execution event
+  (`session.execution.succeeded`/`failed`/`interrupted`) or `permission.asked`,
+  which only arrive after the row exists. It skips `session.execution.started`
+  because that event races the hook that creates the row.
+  Closing a tab does not delete the session and emits no server event, so the
+  server plugin cannot count tabs from `session.created`/`session.deleted`.
+  The auto-installed server plugin still seeds `peerSessions`/`childSessions`
+  from `client.session.list()` for tool-hook matching and subagent counts, and
+  drops the adopting primary from the seed; seeding is best-effort.
 
 ### Upstream Framework Events
 

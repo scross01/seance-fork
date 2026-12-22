@@ -12,6 +12,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INLINE_SRC = join(HERE, '..', 'resources', 'opencode', 'seance-v2.mjs');
+const TUI_SRC = join(HERE, '..', 'resources', 'opencode', 'seance-v2-tui.ts');
 const GLOBAL_SRC = join(HERE, '..', 'plugins', 'seance-opencode', 'index-v2.ts');
 
 // Spawns a bridge the way the production plugin does: execFile without a
@@ -108,8 +109,20 @@ async function installStub(sandbox) {
   await mkdir(pkg, { recursive: true });
   await writeFile(join(pkg, 'package.json'),
     JSON.stringify({ name: '@opencode/plugin', version: '0.0.0', type: 'module',
-      main: 'index.mjs', exports: { '.': './index.mjs' } }));
+      main: 'index.mjs', exports: { '.': './index.mjs', './tui': './tui.mjs' } }));
   await writeFile(join(pkg, 'index.mjs'), 'export const Plugin = { define: (d) => d };\n');
+  await writeFile(join(pkg, 'tui.mjs'), 'export const Plugin = { define: (d) => d };\n');
+  // Minimal reactive stub for the TUI plugin: effects are recorded so the
+  // fixture can rerun them when the simulated tab list changes.
+  const solid = join(sandbox, 'node_modules', 'solid-js');
+  await mkdir(solid, { recursive: true });
+  await writeFile(join(solid, 'package.json'),
+    JSON.stringify({ name: 'solid-js', version: '0.0.0', type: 'module',
+      main: 'index.mjs', exports: { '.': './index.mjs' } }));
+  await writeFile(join(solid, 'index.mjs'),
+    'const effects = [];\nexport function createRoot(fn) { return fn(() => {}); }\n' +
+    'export function createEffect(fn) { effects.push(fn); fn(); }\n' +
+    'export function rerunEffects() { for (const fn of [...effects]) fn(); }\n');
 }
 
 function eventStream() {
@@ -186,8 +199,19 @@ async function fixture(t, options = {}) {
     const stream = eventStream();
     const toolHooks = {};
     const lookups = [];
+    let tabs = [...(options.tabs ?? [])];
+    const dataListeners = [];
+    const solid = await import(pathToFileURL(join(sandbox, 'node_modules', 'solid-js', 'index.mjs')).href);
     const ctx = {
       event: { subscribe: (opts) => stream.subscribe(opts) },
+      data: { listen: (handler) => {
+        dataListeners.push(handler);
+        return () => { const index = dataListeners.indexOf(handler); if (index !== -1) dataListeners.splice(index, 1); };
+      } },
+      ui: { tabs: {
+        enabled: () => options.tabsEnabled ?? true,
+        list: () => tabs.map((sessionID) => ({ sessionID, active: false, busy: false, attention: false })),
+      } },
       tool: { hook: async (name, cb) => { toolHooks[name] = cb; } },
       session: { get: async ({ sessionID }) => {
         lookups.push(sessionID);
@@ -202,7 +226,7 @@ async function fixture(t, options = {}) {
       options: {},
     };
     const cleanup = await mod.default.setup(ctx);
-    if (typeof cleanup === 'function') await waitFor(() => stream.nextCalls >= 1, 'event subscription');
+    if (typeof cleanup === 'function' && !options.tui) await waitFor(() => stream.nextCalls >= 1, 'event subscription');
 
     const events = async () => (await readFile(capture, 'utf8')).trim().split('\n')
       .filter(Boolean).map(JSON.parse);
@@ -213,7 +237,8 @@ async function fixture(t, options = {}) {
     async function feed(type, data) {
       const before = stream.nextCalls;
       stream.push({ id: `evt_${++seq}`, created: Date.now(), type, data });
-      await waitFor(() => stream.nextCalls >= before + 1, `${type} handled`);
+      if (!options.tui) await waitFor(() => stream.nextCalls >= before + 1, `${type} handled`);
+      for (const handler of [...dataListeners]) handler({ details: { type, data } });
     }
     async function feedBurst(items) {
       const before = stream.nextCalls;
@@ -225,8 +250,9 @@ async function fixture(t, options = {}) {
       return toolHooks[name];
     };
     const missing = async () => readFile(capture, 'utf8').then(() => false, () => true);
+    const setTabs = (next) => { tabs = [...next]; solid.rerunEffects(); };
     return { root, capture, binary: join(root, 'seance'), cleanup, stream, toolHooks, exec, lookups,
-      events, notices, last, commands, feed, feedBurst, missing };
+      events, notices, last, commands, feed, feedBurst, missing, setTabs };
   } finally {
     // A failed import or setup must not leak the SEANCE_* knobs into the next
     // fixture, which would silently flip later hook scaffolding.
@@ -514,8 +540,10 @@ test('global: independent sessions are not subagents and share the pane status',
   const f = await fixture(t, { source: GLOBAL_SRC });
   await f.feed('session.created', { sessionID: 'ses_1' });
   await f.feed('session.created', { sessionID: 'ses_2' });
-  assert.deepEqual(await f.commands(), ['session-start', 'prompt-submit', 'session-update']);
-  assert.equal((await f.events()).at(-1).payload.session_count, 2);
+  assert.deepEqual(await f.commands(), ['session-start', 'prompt-submit']);
+  // The session count belongs to the TUI plugin, not the global plugin.
+  assert.equal((await f.events()).some((e) => e.args.at(-1) === 'session-update'), false);
+  assert.equal((await f.events()).some((e) => 'session_count' in e.payload), false);
   assert.equal((await f.events()).some((e) => e.args.at(-1) === 'subagent-update'), false);
   await f.feed('session.execution.started', { sessionID: 'ses_2' });
   await f.feed('session.execution.started', { sessionID: 'ses_1' });
@@ -526,79 +554,121 @@ test('global: independent sessions are not subagents and share the pane status',
   assert.equal((await f.commands()).at(-1), 'notification'); // ses_1 still executing: no stop
   await f.feed('session.execution.succeeded', { sessionID: 'ses_1' });
   assert.deepEqual(await f.commands(),
-    ['session-start', 'prompt-submit', 'session-update', 'prompt-submit', 'notification', 'stop']);
+    ['session-start', 'prompt-submit', 'prompt-submit', 'notification', 'stop']);
 });
 
-test('global: session_count reports pane sessions, not subagent children', async (t) => {
+test('global: deleting a peer session neither ends the pane nor reports a session count', async (t) => {
   const f = await fixture(t, { source: GLOBAL_SRC });
   await f.feed('session.created', { sessionID: 'ses_1' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 1);
-  await f.feed('session.created', { sessionID: 'ses_2', parentID: 'ses_1' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 1); // a child is a subagent, not a session
-  await f.feed('session.created', { sessionID: 'ses_3' });
-  // No execution and no status event: the peer count arrives on its own.
-  const added = (await f.events()).at(-1);
-  assert.equal(added.args.at(-1), 'session-update');
-  assert.equal(added.payload.session_count, 2);
-  await f.feed('session.execution.started', { sessionID: 'ses_3' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 2);
-  await f.feed('session.execution.succeeded', { sessionID: 'ses_3' });
-  const stop = (await f.events()).at(-1);
-  assert.equal(stop.args.at(-1), 'stop');
-  assert.equal(stop.payload.session_count, 2);
-  await f.feed('session.deleted', { sessionID: 'ses_3' });
-  const removed = (await f.events()).at(-1);
-  assert.equal(removed.args.at(-1), 'session-update');
-  assert.equal(removed.payload.session_count, 1);
-  await f.feed('session.execution.started', { sessionID: 'ses_1' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 1);
-  const hooks = (await f.events()).filter((e) => e.args.at(-1) !== 'subagent-update');
-  assert.ok(hooks.length > 0);
-  assert.ok(hooks.every((e) => typeof e.payload.session_count === 'number'));
+  await f.feed('session.created', { sessionID: 'ses_2' });
+  const before = (await f.events()).length;
+  await f.feed('session.deleted', { sessionID: 'ses_2' });
+  assert.equal((await f.events()).length, before);
+  assert.equal((await f.events()).some((e) => 'session_count' in e.payload), false);
 });
 
-test('global: startup seeding counts sessions that pre-date the pane launch', async (t) => {
-  // A session that already existed when the pane launched produces no
-  // session.created event, so it must be seeded from session.list.
+test('global: startup seeding reports pre-existing subagents but no session count', async (t) => {
   const f = await fixture(t, { source: GLOBAL_SRC, existingSessions: [
-    { id: 'ses_old' },                    // independent session sharing the window
-    { id: 'ses_sub', parentID: 'ses_old' }, // subagent of a pre-existing session
+    { id: 'ses_old' },
+    { id: 'ses_sub', parentID: 'ses_old' },
   ] });
-  // The seed pushed counts before any event arrived.
-  const seeded = (await f.events()).at(-1);
-  assert.equal(seeded.args.at(-1), 'session-update');
-  assert.equal(seeded.payload.session_count, 1); // one pre-existing peer
-  assert.equal(seeded.payload.subagent_count, 1);
-  // The pane's own session adopts afterwards; seeded entries must survive.
+  assert.equal(await f.missing(), true);
   await f.feed('session.created', { sessionID: 'ses_new' });
   const adopted = (await f.events()).at(-1);
-  assert.equal(adopted.payload.session_count, 2); // primary + seeded peer
+  assert.equal(adopted.args.at(-1), 'prompt-submit');
   assert.equal(adopted.payload.subagent_count, 1);
+  assert.equal('session_count' in adopted.payload, false);
 });
 
-test('global: the adopting primary is dropped from the seed, not double-counted', async (t) => {
-  // session.list runs before the pane's own session adopts, so the primary
-  // can appear in the seed; adoption must remove it from the peer set.
+test('global: seeded peers survive adoption for tool hooks without a session count', async (t) => {
   const f = await fixture(t, { source: GLOBAL_SRC, existingSessions: [
     { id: 'ses_1' }, { id: 'ses_2' },
   ] });
   await f.feed('session.created', { sessionID: 'ses_1' });
   const adopted = (await f.events()).at(-1);
-  assert.equal(adopted.payload.session_count, 2); // ses_1 primary + ses_2 peer
-  await f.feed('session.execution.started', { sessionID: 'ses_1' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 2);
-  // The adoption path must not wipe the seeded peer on execution start either.
-  await f.feed('session.deleted', { sessionID: 'ses_1' });
+  assert.equal(adopted.args.at(-1), 'prompt-submit');
+  assert.equal('session_count' in adopted.payload, false);
+  await f.exec('execute.before')({ tool: 'bash', sessionID: 'ses_2' });
+  assert.equal((await f.events()).at(-1).args.at(-1), 'pre-tool-use');
 });
 
 test('global: seeding is best-effort when session.list is unavailable', async (t) => {
   const f = await fixture(t, { source: GLOBAL_SRC, listFailure: true });
-  // No session-update from a failed seed; the event path still works.
   await f.feed('session.created', { sessionID: 'ses_1' });
   const adopted = (await f.events()).at(-1);
-  assert.equal(adopted.payload.session_count, 1);
-  await f.feed('session.created', { sessionID: 'ses_2' });
-  assert.equal((await f.events()).at(-1).payload.session_count, 2);
+  assert.equal(adopted.args.at(-1), 'prompt-submit');
+  assert.equal('session_count' in adopted.payload, false);
+});
+
+test('tui: reports open session tabs and updates when a tab closes or opens', async (t) => {
+  const f = await fixture(t, { source: TUI_SRC, tui: true, tabs: ['ses_1', 'ses_2'] });
+  const updates = async () => (await f.events().catch(() => [])).filter((e) => e.args.at(-1) === 'session-update');
+  const waitCount = async (expected) => {
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const last = (await updates()).at(-1);
+      if (last?.payload.session_count === expected) return last;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`timeout waiting for session_count ${expected}`);
+  };
+  const initial = await waitCount(2);
+  assert.equal(initial.payload.workspace_id, '1');
+  assert.equal(initial.payload.surface_id, '3');
+  // Closing a tab keeps the session but drops the open-tab count.
+  f.setTabs(['ses_1']);
+  await waitCount(1);
+  f.setTabs(['ses_1', 'ses_2', 'ses_3']);
+  await waitCount(3);
+  f.setTabs(['ses_1']);
+  await waitCount(1);
+});
+
+test('tui: first settled execution event resends the count and later events do not', async (t) => {
+  const f = await fixture(t, { source: TUI_SRC, tui: true, tabs: ['ses_1', 'ses_2'] });
+  const updates = async () => (await f.events().catch(() => [])).filter((e) => e.args.at(-1) === 'session-update');
+  const waitUpdates = async (count) => {
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const seen = await updates();
+      if (seen.length >= count) return seen;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`timeout waiting for ${count} session-update events`);
+  };
+  const initial = await waitUpdates(1);
+  assert.equal(initial.at(-1).payload.session_count, 2);
+  // The started event races the prompt-submit hook that creates the row, so
+  // it must not consume the one-shot resend.
+  await f.feed('session.execution.started', { sessionID: 'ses_1' });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal((await updates()).length, 1);
+  await f.feed('session.execution.succeeded', { sessionID: 'ses_1' });
+  const afterFirst = await waitUpdates(2);
+  assert.equal(afterFirst.at(-1).payload.session_count, 2);
+  await f.feed('session.execution.succeeded', { sessionID: 'ses_1' });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal((await updates()).length, 2);
+});
+
+test('tui: tabs disabled reports a single session', async (t) => {
+  const f = await fixture(t, { source: TUI_SRC, tui: true, tabs: ['ses_1', 'ses_2'], tabsEnabled: false });
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    const event = (await f.events().catch(() => [])).at(-1);
+    if (event?.payload.session_count === 1) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('timeout waiting for session_count 1');
+});
+
+test('tui: inert without env vars and when hooks are disabled', async (t) => {
+  const a = await fixture(t, { source: TUI_SRC, tui: true, tabs: ['ses_1'], inert: 'missing-vars' });
+  assert.equal(a.cleanup, undefined);
+  assert.equal(await a.missing(), true);
+  const b = await fixture(t, { source: TUI_SRC, tui: true, tabs: ['ses_1'], inert: 'disabled' });
+  assert.equal(b.cleanup, undefined);
+  assert.equal(await b.missing(), true);
 });
 
 test('global: subagent count only counts sessions with a parentID', async (t) => {

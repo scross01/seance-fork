@@ -9,3 +9,5 @@ LOCAL.md
 __pycache__/
 .freebuff/
 skills-lock.json
+.claude/
+.commandcode/

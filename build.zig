@@ -217,9 +217,10 @@ pub fn build(b: *std.Build) void {
     });
 
     b.installFile("resources/opencode/seance.mjs", "share/seance/opencode/seance.mjs");
-    // OpenCode V2 `plugins` entries must be DIRECTORIES and only an entrypoint
-    // named index.mjs/index.ts inside them is loaded (plan 066).
+    // OpenCode V2 `plugins` entries must be DIRECTORIES. The server entrypoint
+    // is index.mjs; the TUI loads its sibling tui.ts to track open session tabs.
     b.installFile("resources/opencode/seance-v2.mjs", "share/seance/opencode/inline/index.mjs");
+    b.installFile("resources/opencode/seance-v2-tui.ts", "share/seance/opencode/inline/tui.ts");
 
     // Install bundled icons (from GNOME Icon Library) into hicolor theme
     b.installDirectory(.{

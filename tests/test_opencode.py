@@ -35,6 +35,7 @@ class OpenCodeWrapperTests(unittest.TestCase):
         inline = self.wrappers.parent / 'opencode/inline'
         inline.mkdir()
         shutil.copy2(ROOT / 'resources/opencode/seance-v2.mjs', inline / 'index.mjs')
+        shutil.copy2(ROOT / 'resources/opencode/seance-v2-tui.ts', inline / 'tui.ts')
         (self.prefix / 'bin').mkdir()
         self.capture = self.root / 'capture.json'
         self.events = self.root / 'events'
@@ -154,11 +155,13 @@ sys.exit(int(os.environ.get('TEST_CLEANUP_EXIT', '0')))
         config = json.loads(call['env']['OPENCODE_CONFIG_CONTENT'])
         self.assertNotIn('plugin', config)
         self.assertEqual(len(config['plugins']), 1)
-        # OpenCode 2.x loads a plugins DIRECTORY and only its index.mjs entrypoint.
+        # OpenCode 2.x loads a plugins DIRECTORY: index.mjs for the server,
+        # tui.ts for the open-session-tab counter.
         entry = Path(config['plugins'][0])
         self.assertEqual(entry.name, 'inline')
         self.assertTrue(entry.is_dir())
         self.assertTrue((entry / 'index.mjs').is_file())
+        self.assertTrue((entry / 'tui.ts').is_file())
         self.assertTrue((self.wrappers.parent / 'opencode/inline/index.mjs').is_file())
         self.assertEqual(call['args'], ['--standalone', 'run', 'hello'])
         self.assertEqual(json.loads(self.events.read_text())['args'], ['ctl', 'opencode-hook', 'session-end'])
