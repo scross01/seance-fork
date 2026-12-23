@@ -106,10 +106,19 @@ class WindowCloseTests(keyboard.PhysicalKeyboardTestCase):
 
     def ready_surfaces(self):
         surfaces = self.app.call("surface.list")["surfaces"]
+        active_ws = self.app.call("workspace.current")["id"]
         for surface in surfaces:
             params = {"surface_id": surface["id"]}
-            self.app.wait(lambda: self.app.call("surface.read_screen", params).get("text"),
-                          "shell startup before switching workspaces")
+            if surface.get("workspace_id") == active_ws:
+                self.app.wait(
+                    lambda p=params: self.app.call("surface.read_screen", p).get("text"),
+                    "shell startup before switching workspaces")
+            else:
+                # A hidden workspace's surface can read as empty text. Require
+                # only that it exists, so sending output below has a shell.
+                self.app.wait(
+                    lambda p=params: self.app.call("surface.read_screen", p).get("text") is not None,
+                    "hidden workspace surface init")
         return surfaces
 
     def start_workspaces_output(self, lines=400000):
