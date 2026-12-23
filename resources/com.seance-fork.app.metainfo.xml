@@ -48,6 +48,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.8.3" date="2026-12-23">
+      <description>
+        <p>OpenCode session count now follows the open TUI tabs: closing a tab decreases the count and opening a tab increases it. The generated stylesheet only emits its prefers-contrast media block on GTK 4.16 or newer, removing an Unknown rule warning on GTK 4.14, which the AppImage bundles.</p>
+      </description>
+    </release>
     <release version="0.8.2" date="2026-12-03">
       <description>
         <p>Release AppImages are now built for the baseline x86-64 CPU instead of the build machine's CPU. GitHub's AVX-512-capable runners previously produced binaries that crashed with an illegal instruction on older CPUs such as Kaby Lake, so 0.8.2 opens on any x86-64 machine.</p>

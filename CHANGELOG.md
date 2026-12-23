@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.3]
+
 ### Fixed
 - The OpenCode session count in the sidebar now follows the open session tabs.
   Closing a tab in the OpenCode TUI decreases the count, and a newly opened tab
