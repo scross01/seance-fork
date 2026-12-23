@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -12,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - name: Install Zig
         uses: mlugg/setup-zig@v2.2.1
@@ -31,32 +39,7 @@ jobs:
           node-version: '26'
 
       - name: Install system dependencies
-        run: |
-          # Chrome is not a build dependency; its index can block apt updates.
-          sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-4-dev \
-            libadwaita-1-dev \
-            libwebkitgtk-6.0-dev \
-            libnotify-dev \
-            libcanberra-dev \
-            libx11-dev \
-            libwayland-dev \
-            libegl-dev \
-            libgl-dev \
-            libfontconfig-dev \
-            libfreetype-dev \
-            libharfbuzz-dev \
-            libonig-dev \
-            inotify-tools \
-            pkg-config \
-            openssl \
-            xdotool \
-            x11-xkb-utils \
-            openbox \
-            zsh \
-            xvfb
+        run: bash .github/scripts/install-apt-deps.sh
 
       - name: Build
         run: make check-zig && make build
