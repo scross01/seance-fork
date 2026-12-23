@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.4]
+
 ### Fixed
 - The AppImage now bundles WebKitGTK's helper processes
   (`WebKitWebProcess`, `WebKitNetworkProcess`, `WebKitGPUProcess`) and injected

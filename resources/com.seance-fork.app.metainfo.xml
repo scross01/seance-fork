@@ -48,6 +48,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.8.4" date="2026-12-23">
+      <description>
+        <p>The AppImage now bundles the WebKitGTK helper processes and injected bundle, so embedded browser panels load pages instead of failing with a JavaScript evaluation error, matching make run.</p>
+      </description>
+    </release>
     <release version="0.8.3" date="2026-12-23">
       <description>
         <p>OpenCode session count now follows the open TUI tabs: closing a tab decreases the count and opening a tab increases it. The generated stylesheet only emits its prefers-contrast media block on GTK 4.16 or newer, removing an Unknown rule warning on GTK 4.14, which the AppImage bundles.</p>
