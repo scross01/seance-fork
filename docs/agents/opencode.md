@@ -139,7 +139,7 @@ opencode-hooks = true
 ## Limitations
 
 - **Subagent counting is session-based** — subagent counts come from child sessions (`session.created` with `parentID`); independent sessions in the same window share the pane's status instead of being counted
-- **V2 plugin paths are directories** — the wrapper's V2 injection only works while `share/seance/opencode/inline/index.mjs` keeps that exact name; renaming it (or adding a second file to `inline/`) silently disables the inline plugin on V2. See "Inline plugin: V1 takes a file, V2 takes a directory"
+- **V2 plugin paths are directories** — the wrapper's V2 injection only works while `share/seance/opencode/inline/` holds `index.mjs` (server) and `tui.ts` (TUI); renaming either file or adding a V1-style file to `inline/` breaks the inline plugin on V2. See "Inline plugin: V1 takes a file, V2 takes a directory"
 
 ---
 
@@ -169,8 +169,9 @@ must be named `index.mjs`/`index.ts`), exported through
 `share/seance/opencode/seance.mjs`. This is a different file
 from the auto-installed `~/.config/opencode/plugins/seance-opencode.ts` above:
 the inline plugin aggregates the window's sessions into the pane state, while
-the installed one carries the lifecycle hooks, `session-end`, the
-subagent-count badge for both majors, and (V2) the session count.
+the installed one carries the lifecycle hooks, `session-end`, and the
+subagent-count badge for both majors (on V2 the session count comes from the
+inline TUI plugin `tui.ts`).
 
 **Verifying that the inline actually loads:** `opencode run` never initializes
 the plugin host (verified on 2.0.26 — a full successful turn produces zero hook
