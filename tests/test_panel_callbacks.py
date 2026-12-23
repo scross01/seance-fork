@@ -107,8 +107,13 @@ class ConfigReloadThenCloseTests(PanelCallbackTests):
     def test_config_reload_immediately_followed_by_terminal_close(self):
         # Reload queues a deferred redraw for every pane; closing right
         # after must cancel it before the pane is freed.
+        workspace = self.app.call("workspace.current")["id"]
         self.run_x("xdotool", "key", "ctrl+shift+comma")
         self.run_x("xdotool", "key", "ctrl+shift+w")
+        # Wait for the close to be processed: read_screen would otherwise
+        # still see the old terminal's text before the key event lands.
+        self.app.wait(lambda: self.app.call("workspace.current")["id"] != workspace,
+                      "replacement workspace after reload+close")
         self.app.wait(lambda: self.app.call("surface.read_screen").get("text"),
                       "replacement shell after reload+close")
         self.assert_terminal_usable("AFTER_RELOAD_CLOSE")
