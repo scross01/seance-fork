@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- The AppImage now bundles WebKitGTK's helper processes
+  (`WebKitWebProcess`, `WebKitNetworkProcess`, `WebKitGPUProcess`) and injected
+  bundle, and redirects the path compiled into `libwebkitgtk-6.0` to them.
+  Embedded browser panes now load pages in the AppImage instead of failing with
+  a JavaScript evaluation error, matching `make run`.
+
 ## [0.8.3]
 
 ### Fixed

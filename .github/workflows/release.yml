@@ -172,6 +172,9 @@ jobs:
           # Remove GTK_THEME override (interferes with libadwaita's stylesheet)
           sed -i '/^export GTK_THEME/d' AppDir/apprun-hooks/linuxdeploy-plugin-gtk.sh
 
+          # Bundle WebKit helper processes and make the library find them in the AppImage
+          python3 scripts/bundle-webkit.py AppDir
+
       - name: Build AppImage
         env:
           ARCH: x86_64
@@ -188,6 +191,23 @@ jobs:
       - name: Verify AppImage icon in extracted image
         run: |
           python3 scripts/verify-appimage-icon.py squashfs-root resources/icons/hicolor/256x256/apps/com.seance-fork.app.png
+
+      - name: Verify WebKit helpers and relocated path are bundled
+        run: |
+          for helper in WebKitWebProcess WebKitNetworkProcess; do
+            if [ ! -x "squashfs-root/usr/lib/webkitgtk-6.0/$helper" ]; then
+              echo "ERROR: missing bundled WebKit helper: $helper"
+              exit 1
+            fi
+          done
+          if [ ! -f squashfs-root/usr/lib/webkitgtk-6.0/injected-bundle/libwebkitgtkinjectedbundle.so ]; then
+            echo "ERROR: missing bundled WebKit injected bundle"
+            exit 1
+          fi
+          if ! grep -aq '/tmp/seance-webkit-6.0' squashfs-root/usr/lib/libwebkitgtk-6.0.so.4; then
+            echo "ERROR: bundled libwebkitgtk does not point at the AppImage's WebKit helpers"
+            exit 1
+          fi
 
       - name: Verify no host-coupled libraries
         run: |

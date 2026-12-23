@@ -108,6 +108,8 @@ appimage: build $(LOCALBIN)/linuxdeploy-x86_64.AppImage $(LOCALBIN)/linuxdeploy-
 	rm -vf AppDir/usr/lib/gtk-4.0/*/media/libmedia-gstreamer.so
 	# Remove GTK_THEME override (interferes with libadwaita's stylesheet)
 	sed -i '/^export GTK_THEME/d' AppDir/apprun-hooks/linuxdeploy-plugin-gtk.sh
+	# Bundle WebKit helper processes and make the library find them in the AppImage
+	python3 scripts/bundle-webkit.py AppDir
 	# Remove old AppImage if present (prevents "Text file busy" error)
 	rm -f seance-fork-$(VERSION)-x86_64.AppImage
 	# Verify icon packaging (requires Pillow for full PNG transparency check)
